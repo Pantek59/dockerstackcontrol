@@ -354,9 +354,6 @@ func (c *Config) Validate() error {
 	if c.OIDC.ClientID == "" {
 		fail("oidc.client_id is required")
 	}
-	if c.OIDC.ClientSecret == "" {
-		fail("oidc.client_secret is required")
-	}
 	if len(c.OIDC.Scopes) == 0 {
 		c.OIDC.Scopes = []string{"openid"}
 	}

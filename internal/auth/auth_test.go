@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +38,15 @@ func newHarness(t *testing.T, mutate func(c *config.Config)) *harness {
 		t.Fatalf("mockoidc.Run() error = %v", err)
 	}
 	t.Cleanup(func() { _ = m.Shutdown() })
+
+	return newHarnessFor(t, m, mutate)
+}
+
+// newHarnessFor wires a harness around an already-started mock provider;
+// the caller owns the mock's lifecycle. newHarness is the convenience
+// wrapper for the default confidential-client setup.
+func newHarnessFor(t *testing.T, m *mockoidc.MockOIDC, mutate func(c *config.Config)) *harness {
+	t.Helper()
 
 	cfg := &config.Config{
 		Server: config.Server{
@@ -219,6 +230,121 @@ func TestFullLoginFlow(t *testing.T) {
 	}
 	if time.Until(sess.ExpiresAt) < 50*time.Minute {
 		t.Errorf("session expires in %v, want ~1h", time.Until(sess.ExpiresAt))
+	}
+}
+
+// tokenRequestRecord is one snapshot of what the client sent to the mock's
+// token endpoint: the POST body plus the Authorization header.
+type tokenRequestRecord struct {
+	form          url.Values
+	authorization string
+}
+
+// tokenRequestRecorder collects tokenRequestRecords. The mock serves from
+// its own goroutine, so the records are mutex-guarded for -race.
+type tokenRequestRecorder struct {
+	mu       sync.Mutex
+	requests []tokenRequestRecord
+}
+
+func (r *tokenRequestRecorder) record(rec tokenRequestRecord) {
+	r.mu.Lock()
+	r.requests = append(r.requests, rec)
+	r.mu.Unlock()
+}
+
+func (r *tokenRequestRecorder) all() []tokenRequestRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]tokenRequestRecord(nil), r.requests...)
+}
+
+// cloneValues deep-copies a url.Values before the request is mutated.
+func cloneValues(v url.Values) url.Values {
+	out := make(url.Values, len(v))
+	for k, vv := range v {
+		out[k] = append([]string(nil), vv...)
+	}
+	return out
+}
+
+// TestPublicClientFullLoginFlow runs the whole flow with an empty
+// oidc.client_secret (public-client mode, e.g. a docPouch client registered
+// with token_endpoint_auth_method "none"). The mock's token endpoint demands
+// a client_secret form value, so a middleware shim simulates a strict
+// PKCE-only public provider: it records the incoming token request and
+// injects the registered secret only when the client presented none. The
+// recorded request must then match the public-client profile exactly —
+// client_id in the body, no secret, no Authorization header — in a single
+// token request (x/oauth2's auto-detect Basic probe, which docPouch
+// rejects with invalid_client, would show up here).
+func TestPublicClientFullLoginFlow(t *testing.T) {
+	m, err := mockoidc.NewServer(nil)
+	if err != nil {
+		t.Fatalf("mockoidc.NewServer() error = %v", err)
+	}
+
+	recorder := &tokenRequestRecorder{}
+	if err := m.AddMiddleware(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == mockoidc.TokenEndpoint {
+				if err := r.ParseForm(); err == nil {
+					recorder.record(tokenRequestRecord{
+						form:          cloneValues(r.PostForm),
+						authorization: r.Header.Get("Authorization"),
+					})
+					// The mock's validateTokenParams requires a secret;
+					// supply ours only when the client sent none.
+					if r.Form.Get("client_secret") == "" {
+						r.Form.Set("client_secret", m.ClientSecret)
+					}
+				}
+			}
+			next.ServeHTTP(rw, r)
+		})
+	}); err != nil {
+		t.Fatalf("AddMiddleware() error = %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(ln, nil); err != nil {
+		t.Fatalf("mockoidc start: %v", err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown() })
+
+	h := newHarnessFor(t, m, func(c *config.Config) { c.OIDC.ClientSecret = "" })
+
+	resp, sessionValue := loginFull(t, h)
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
+		t.Fatalf("callback: status = %d, location = %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if sessionValue == "" {
+		t.Fatal("public-client login did not set a session cookie")
+	}
+	sess, err := h.svc.DecodeSession(sessionValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.Username != "alice" {
+		t.Errorf("username = %q, want alice", sess.Username)
+	}
+
+	reqs := recorder.all()
+	if len(reqs) != 1 {
+		t.Fatalf("token endpoint saw %d requests, want exactly 1", len(reqs))
+	}
+	rec := reqs[0]
+	if got := rec.form.Get("client_id"); got != m.ClientID {
+		t.Errorf("token request client_id = %q, want %q in the POST body", got, m.ClientID)
+	}
+	if rec.form.Get("client_secret") != "" {
+		t.Error("public-client token request must not carry a client_secret")
+	}
+	if rec.authorization != "" {
+		t.Errorf("public-client token request must not send an Authorization header, got %q", rec.authorization)
 	}
 }
 

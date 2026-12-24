@@ -110,6 +110,15 @@ i.e. for `external_url: "https://stacks.example.com"` the redirect URI is
 `email` and `groups` scopes (or configure `oidc.scopes` accordingly). Take
 note of the client ID and secret.
 
+**Public client (e.g. docPouch).** Some providers — docPouch registers all
+admin-managed OIDC applications as public clients — have no client secret at
+all. Register the application in the docPouch admin UI (OIDC Applications)
+with the redirect URI `<external_url>/auth/callback` and the scopes
+`openid profile email groups`, then leave `oidc.client_secret` out of the
+config (or expand it to an empty value). The code exchange is protected by
+PKCE, so no secret is needed; docPouch shows a consent screen because
+stackctl counts as a non-first-party client there.
+
 ### 2. Generate the session keys
 
 ```sh

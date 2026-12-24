@@ -4,9 +4,12 @@
 #   1. copy this file to compose.yaml
 #   2. put your configuration next to it as config.yaml (see config.example.yaml)
 #   3. create a .env file with the secrets (all values base64):
-#        STACKCTL_OIDC_SECRET=<client secret of your OIDC client>
 #        STACKCTL_HASH_KEY=<openssl rand -base64 32>
 #        STACKCTL_BLOCK_KEY=<openssl rand -base64 32>
+#      Optional, confidential OIDC clients only (public clients such as
+#      docPouch have no secret; an unset value is fine, see the environment
+#      block below):
+#        STACKCTL_OIDC_SECRET=<client secret of your OIDC client>
 #
 # The image is pre-built by CI on release tags and pulled from GHCR, so the
 # server needs no Go toolchain. Only the docker CLI + Compose plugin must be
@@ -32,7 +35,12 @@ services:
       # Configuration, loaded fresh again on SIGHUP (docker compose kill -s HUP stackctl).
       - ./config.yaml:/etc/stackctl/config.yaml:ro
     environment:
-      STACKCTL_OIDC_SECRET: ${STACKCTL_OIDC_SECRET}
+      # Client secret of a confidential OIDC client (Keycloak, Authentik,
+      # Authelia), set in .env and referenced from config.yaml. Public
+      # clients (e.g. docPouch) have no secret and leave it unset — passing
+      # an empty value is harmless when config.yaml omits the client
+      # secret, and the ":-" default keeps compose quiet about it.
+      STACKCTL_OIDC_SECRET: ${STACKCTL_OIDC_SECRET:-}
       STACKCTL_HASH_KEY: ${STACKCTL_HASH_KEY}
       STACKCTL_BLOCK_KEY: ${STACKCTL_BLOCK_KEY}
     # Give the non-root container user read/write access to the socket by

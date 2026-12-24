@@ -19,7 +19,13 @@ server:
 oidc:
   issuer: "https://auth.example.com/realms/home"
   client_id: "stackctl"
-  client_secret: "${STACKCTL_OIDC_SECRET}"
+  # client_secret is required for confidential registrations (Keycloak,
+  # Authentik, Authelia) — uncomment and reference the .env value:
+  # client_secret: "${STACKCTL_OIDC_SECRET}"
+  # Omit it for public clients (the code exchange is protected by PKCE),
+  # e.g. docPouch: an empty/absent secret switches stackctl to the
+  # public-client profile — the token request carries the client_id only,
+  # no credentials.
   scopes: ["openid", "profile", "email", "groups"]
   username_claim: "preferred_username"   # claim used as the user identity in rules and logs
   groups_claim: "groups"                 # optional

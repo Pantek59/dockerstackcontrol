@@ -111,6 +111,18 @@ func (s *Service) rebuild(cfg *config.Config) error {
 	}
 
 	endpoint := provider.Endpoint()
+	// Public-client mode (empty oidc.client_secret, e.g. a docPouch client
+	// registered with token_endpoint_auth_method "none") must not present
+	// any client credential at the token endpoint. go-oidc leaves
+	// Endpoint.AuthStyle unset (auto-detect), and x/oauth2's first probe
+	// then sends an Authorization: Basic header with an empty password —
+	// a credential strict providers like docPouch reject with invalid_client
+	// before the in-params retry runs. Forcing InParams produces exactly
+	// the OIDC public-client request in one try: client_id in the POST
+	// body, no secret, no Authorization header.
+	if cfg.OIDC.ClientSecret == "" {
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
 	redirectURL := redirectURI(cfg)
 	oauth2cfg := &oauth2.Config{
 		ClientID:     cfg.OIDC.ClientID,

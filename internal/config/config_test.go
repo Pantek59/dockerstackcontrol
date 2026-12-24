@@ -178,7 +178,6 @@ stacks:
 		{"block key wrong length", strings.Replace(base, testBlockKey32, base64.StdEncoding.EncodeToString(make([]byte, 31)), 1), "exactly 32 bytes"},
 		{"missing issuer", strings.Replace(base, `issuer: "https://auth.example.com"`, "", 1), "issuer"},
 		{"missing client_id", strings.Replace(base, `client_id: "stackctl"`, "", 1), "client_id"},
-		{"missing client_secret", strings.Replace(base, `client_secret: "x"`, "", 1), "client_secret"},
 		{"scopes without openid", strings.Replace(base, `client_secret: "x"`, "client_secret: \"x\"\n  scopes: [\"profile\"]", 1), "openid"},
 		{"negative session ttl", strings.Replace(base, `external_url: "https://stacks.example.com"`, "external_url: \"https://stacks.example.com\"\n  session_ttl: -5m", 1), "positive"},
 		{"zero command timeout", strings.Replace(base, `external_url: "https://stacks.example.com"`, "external_url: \"https://stacks.example.com\"\n  command_timeout: 0s", 1), "positive"},
@@ -222,9 +221,9 @@ func TestExpandEnvUnsetVariable(t *testing.T) {
 	}
 }
 
-func TestExpandEnvSetButEmptyAllowed(t *testing.T) {
-	// An empty value is allowed through expansion; it then fails validation
-	// downstream (empty client_secret) instead of being silently substituted.
+func TestExpandEnvSetButEmptyYieldsPublicClient(t *testing.T) {
+	// An empty value is substituted literally; an empty client_secret now
+	// selects public-client mode instead of failing validation.
 	t.Setenv("STACKCTL_EMPTY_SECRET", "")
 	raw := []byte(`
 server:
@@ -236,9 +235,33 @@ oidc:
   client_id: "stackctl"
   client_secret: "${STACKCTL_EMPTY_SECRET}"
 `)
-	_, err := Parse(raw)
-	if err == nil || !strings.Contains(err.Error(), "client_secret") {
-		t.Errorf("Parse() error = %v, want client_secret required failure", err)
+	c, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want public-client config accepted", err)
+	}
+	if c.OIDC.ClientSecret != "" {
+		t.Errorf("ClientSecret = %q, want empty (public client)", c.OIDC.ClientSecret)
+	}
+}
+
+func TestParseWithoutClientSecretKey(t *testing.T) {
+	// A config with no client_secret key at all parses (public-client
+	// mode, e.g. a docPouch client registered without a secret).
+	raw := []byte(`
+server:
+  external_url: "https://stacks.example.com"
+  session_hash_key: "` + testHashKey32 + `"
+  session_block_key: "` + testBlockKey32 + `"
+oidc:
+  issuer: "https://auth.example.com"
+  client_id: "stackctl"
+`)
+	c, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want public-client config accepted", err)
+	}
+	if c.OIDC.ClientSecret != "" {
+		t.Errorf("ClientSecret = %q, want empty (public client)", c.OIDC.ClientSecret)
 	}
 }
 

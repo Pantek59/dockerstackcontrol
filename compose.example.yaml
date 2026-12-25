@@ -22,7 +22,7 @@ services:
   stackctl:
     # Pin the version deliberately (published by CI from release tags).
     # Bump, audit the release notes, and roll back by restoring this line.
-    image: ghcr.io/pantek59/dockerstackcontrol:1.0.0
+    image: ghcr.io/pantek59/dockerstackcontrol:1.1.0
     container_name: stackctl
     restart: unless-stopped
     ports:

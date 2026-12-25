@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -220,8 +221,15 @@ func csrfToken() (string, error) {
 	return randomToken(32)
 }
 
-// Logout clears the session and redirects to /. It runs behind
-// RequireSession(false) and RequireCSRF(false).
+// Logout clears the session cookie. When the provider advertises an
+// end-session endpoint (RP-initiated logout), the browser is then sent
+// there so the provider's session is ended too: with only a local logout
+// a live provider session plus remembered consent would silently sign the
+// user back in on the next page view, making logout look like a no-op.
+// The redirect carries client_id and post_logout_redirect_uri (the
+// configured external_url), which the provider must have registered for
+// the client; providers without the endpoint fall back to redirecting
+// to /.
 func (s *Service) Logout(rw http.ResponseWriter, r *http.Request) {
 	cfg := s.Holder.Get()
 	user, ok := UserFrom(r.Context())
@@ -231,6 +239,17 @@ func (s *Service) Logout(rw http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(rw, s.sessionCookie(cfg, "", -1))
 	s.Audit.Logout(user.Username, true, s.remoteIP(r))
+
+	if endpoint := s.endSessionEndpoint(); endpoint != "" {
+		if u, err := url.Parse(endpoint); err == nil {
+			q := u.Query()
+			q.Set("client_id", cfg.OIDC.ClientID)
+			q.Set("post_logout_redirect_uri", cfg.Server.ExternalURL)
+			u.RawQuery = q.Encode()
+			http.Redirect(rw, r, u.String(), http.StatusFound)
+			return
+		}
+	}
 	http.Redirect(rw, r, "/", http.StatusFound)
 }
 

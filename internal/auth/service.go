@@ -71,12 +71,13 @@ type Service struct {
 	// back to a plain-text response.
 	RenderError func(rw http.ResponseWriter, r *http.Request, status int, msg string)
 
-	mu        sync.RWMutex
-	provider  *oidc.Provider
-	oauth2cfg *oauth2.Config
-	verifier  *oidc.IDTokenVerifier
-	session   *securecookie.SecureCookie
-	flow      *securecookie.SecureCookie
+	mu                sync.RWMutex
+	provider          *oidc.Provider
+	oauth2cfg         *oauth2.Config
+	verifier          *oidc.IDTokenVerifier
+	endSessionURL     string // provider end-session endpoint from discovery, "" when absent
+	session           *securecookie.SecureCookie
+	flow              *securecookie.SecureCookie
 }
 
 // NewService performs OIDC discovery against the configured issuer and
@@ -110,6 +111,17 @@ func (s *Service) rebuild(cfg *config.Config) error {
 		return err
 	}
 
+	// The end-session endpoint (RP-initiated logout) is an extension beyond
+	// core discovery; go-oidc does not model it, so read it from the raw
+	// document. Providers without the feature simply leave it empty.
+	var endSessionURL string
+	var metadata struct {
+		EndSessionEndpoint string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&metadata); err == nil {
+		endSessionURL = metadata.EndSessionEndpoint
+	}
+
 	endpoint := provider.Endpoint()
 	// Public-client mode (empty oidc.client_secret, e.g. a docPouch client
 	// registered with token_endpoint_auth_method "none") must not present
@@ -138,6 +150,7 @@ func (s *Service) rebuild(cfg *config.Config) error {
 	s.provider = provider
 	s.oauth2cfg = oauth2cfg
 	s.verifier = provider.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID})
+	s.endSessionURL = endSessionURL
 	s.session = sessionCodec
 	s.flow = flowCodec
 	s.mu.Unlock()
@@ -153,6 +166,14 @@ func (s *Service) userinfoEndpoint() string {
 		return ""
 	}
 	return s.provider.UserInfoEndpoint()
+}
+
+// endSessionEndpoint returns the provider's end-session URL from discovery
+// (RP-initiated logout), or "" when the provider does not support it.
+func (s *Service) endSessionEndpoint() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.endSessionURL
 }
 
 func redirectURI(cfg *config.Config) string {

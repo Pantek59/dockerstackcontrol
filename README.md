@@ -108,7 +108,12 @@ redirect URI to
 i.e. for `external_url: "https://stacks.example.com"` the redirect URI is
 `https://stacks.example.com/auth/callback`. Allow the `openid`, `profile`,
 `email` and `groups` scopes (or configure `oidc.scopes` accordingly). Take
-note of the client ID and secret.
+note of the client ID and secret. Also register your `external_url`
+(e.g. `https://stacks.example.com`, no trailing slash) as the client's
+**post-logout redirect URI** when the provider supports RP-initiated
+logout: stackctl's *Log out* then ends the provider session too. Without
+it, only the stackctl session is cleared and a live provider session plus
+remembered consent would silently sign you back in on the next page view.
 
 **Public client (e.g. docPouch).** Some providers — docPouch registers all
 admin-managed OIDC applications as public clients — have no client secret at
@@ -287,7 +292,7 @@ against them directly.
 | `GET /` | session | Dashboard (HTML); redirects to `/login` without a session |
 | `GET /login` | none | Starts the OIDC flow (state, nonce, PKCE) |
 | `GET /auth/callback` | none | Validates and creates the session |
-| `POST /logout` | session + CSRF | Clears the session, redirects to `/` |
+| `POST /logout` | session + CSRF | Clears the session; when the provider advertises an end-session endpoint, redirects there (RP-initiated logout) with `post_logout_redirect_uri` = your `external_url`, else back to `/` |
 | `GET /api/stacks` | session | JSON list of visible stacks with state and allowed actions |
 | `POST /api/stacks/{name}/{action}` | session + CSRF | Performs `start`\|`stop`\|`restart`\|`pull`\|`up`\|`update`, returns the new status |
 | `GET /api/stacks/{name}/files` | session + `edit` | Which files are editable (or none, without `dir`) |

@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -630,6 +631,101 @@ func TestLogoutWithoutSession(t *testing.T) {
 	if rec.Code != http.StatusFound {
 		t.Errorf("logout without session: status = %d, want 302", rec.Code)
 	}
+}
+
+// TestLogoutRedirectsToProviderEndSession verifies RP-initiated logout:
+// when discovery advertises an end_session_endpoint, Logout must clear the
+// session cookie and redirect there with client_id and the configured
+// external_url as post_logout_redirect_uri, so the provider's session dies
+// too instead of silently signing the user back in.
+func TestLogoutRedirectsToProviderEndSession(t *testing.T) {
+	var issuer string
+	disc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer":                 issuer,
+			"authorization_endpoint": issuer + "/auth",
+			"token_endpoint":         issuer + "/token",
+			"jwks_uri":               issuer + "/jwks",
+			"userinfo_endpoint":      issuer + "/userinfo",
+			"end_session_endpoint":   issuer + "/end_session",
+		})
+	}))
+	t.Cleanup(disc.Close)
+	issuer = disc.URL
+
+	cfg := &config.Config{
+		Server: config.Server{
+			Listen:          "127.0.0.1:0",
+			ExternalURL:     "https://stacks.example.com",
+			CookieSecure:    false,
+			SessionTTL:      config.Duration(time.Hour),
+			SessionHashKey:  base64.StdEncoding.EncodeToString(keyBytes(t, 64)),
+			SessionBlockKey: base64.StdEncoding.EncodeToString(keyBytes(t, 32)),
+			CommandTimeout:  config.Duration(30 * time.Second),
+		},
+		OIDC: config.OIDC{
+			Issuer:        issuer,
+			ClientID:      "stackctl",
+			ClientSecret:  "s3cr3t",
+			Scopes:        []string{"openid"},
+			UsernameClaim: "preferred_username",
+			GroupsClaim:   "groups",
+		},
+		Docker: config.Docker{
+			ComposeBinary: "docker",
+			PullTimeout:   config.Duration(30 * time.Second),
+		},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("test config invalid: %v", err)
+	}
+	holder := config.NewStaticHolder(cfg)
+	svc, err := NewService(holder, audit.New(slog.New(slog.NewJSONHandler(io.Discard, nil))))
+	if err != nil {
+		t.Fatalf("NewService() error = %v", err)
+	}
+
+	sessionValue, err := svc.EncodeSession(Session{
+		Username: "alice", Groups: []string{"admins"}, CSRFToken: "good-token",
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", "/logout", strings.NewReader("csrf_token=good-token"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: sessionValue})
+	rec := httptest.NewRecorder()
+	svc.RequireSession(false, svc.RequireCSRF(false, http.HandlerFunc(svc.Logout))).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusFound {
+		t.Fatalf("logout: status = %d, want 302", rec.Code)
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("logout location: %v", err)
+	}
+	want, err := url.Parse(issuer + "/end_session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.Scheme != want.Scheme || location.Host != want.Host || location.Path != want.Path {
+		t.Errorf("logout location = %q, want %s/end_session", rec.Header().Get("Location"), issuer)
+	}
+	if got := location.Query().Get("client_id"); got != "stackctl" {
+		t.Errorf("client_id = %q, want stackctl", got)
+	}
+	if got := location.Query().Get("post_logout_redirect_uri"); got != "https://stacks.example.com" {
+		t.Errorf("post_logout_redirect_uri = %q, want the external URL", got)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == SessionCookieName && c.MaxAge < 0 {
+			return // cookie cleared and redirect issued: done
+		}
+	}
+	t.Error("logout must clear the session cookie before redirecting")
 }
 
 func TestPKCEShapes(t *testing.T) {

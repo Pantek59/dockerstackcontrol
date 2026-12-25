@@ -27,7 +27,10 @@ oidc:
   # public-client profile — the token request carries the client_id only,
   # no credentials.
   scopes: ["openid", "profile", "email", "groups"]
-  username_claim: "preferred_username"   # claim used as the user identity in rules and logs
+  # Claim used as the user identity in rules and logs. docPouch publishes
+  # its username as "name"; Keycloak, Authentik and Authelia use
+  # "preferred_username".
+  username_claim: "preferred_username"
   groups_claim: "groups"                 # optional
   # Optional: require this claim value to log in at all
   # required_group: "stackctl-users"

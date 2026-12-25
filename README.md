@@ -117,7 +117,11 @@ with the redirect URI `<external_url>/auth/callback` and the scopes
 `openid profile email groups`, then leave `oidc.client_secret` out of the
 config (or expand it to an empty value). The code exchange is protected by
 PKCE, so no secret is needed; docPouch shows a consent screen because
-stackctl counts as a non-first-party client there.
+stackctl counts as a non-first-party client there. docPouch publishes its
+username as the `name` claim (via the `profile` scope) and the user's
+RP-facing memberships — the "OIDC groups" field in its admin UI — as the
+`groups` claim, so set `oidc.username_claim: "name"` and reference those
+groups in rules.
 
 ### 2. Generate the session keys
 

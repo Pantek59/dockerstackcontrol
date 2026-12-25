@@ -161,6 +161,7 @@ stacks:
 `
 	variants := []failureCase{
 		{"duplicate stack names", strings.Replace(base, `project: "media"`, "project: \"media\"\n  - name: \"media\"\n    project: \"other\"", 1), "duplicated"},
+		{"duplicate project names", strings.Replace(base, `project: "media"`, "project: \"shared\"\n  - name: \"other\"\n    project: \"shared\"", 1), "duplicated"},
 		{"bad stack name lowercase", strings.Replace(base, `name: "media"`, "name: \"Media\"", 1), "name"},
 		{"stack name starts with dash", strings.Replace(base, `name: "media"`, "name: \"-media\"", 1), "name"},
 		{"stack name too long", strings.Replace(base, `name: "media"`, "name: \""+strings.Repeat("a", 64)+"\"", 1), "name"},

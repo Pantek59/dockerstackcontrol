@@ -464,6 +464,7 @@ func (c *Config) Validate() error {
 
 	// --- stacks ---
 	seen := make(map[string]bool, len(c.Stacks))
+	seenProjects := make(map[string]bool, len(c.Stacks))
 	for i, s := range c.Stacks {
 		if !validStackNameRegexp.MatchString(s.Name) {
 			fail("stacks[%d].name %q must match ^[a-z0-9][a-z0-9_-]{0,62}$", i, s.Name)
@@ -475,6 +476,13 @@ func (c *Config) Validate() error {
 		if !validProjectNameRegexp.MatchString(s.Project) {
 			fail("stacks[%d].project %q must match ^[a-z0-9][a-z0-9_-]*$", i, s.Project)
 		}
+		// One stack maps to exactly one Compose project: two stacks on the
+		// same project would query the same containers and their actions
+		// (start/stop/restart act on the whole project) would collide.
+		if seenProjects[s.Project] {
+			fail("stacks[%d].project %q is duplicated (each stack must map to a distinct Compose project)", i, s.Project)
+		}
+		seenProjects[s.Project] = true
 		if s.Label == "" {
 			c.Stacks[i].Label = s.Name
 		}

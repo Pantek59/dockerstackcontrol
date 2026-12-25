@@ -157,8 +157,8 @@ func writeJSON(rw http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(rw).Encode(v)
 }
 
-// apiAction performs start/stop/restart/pull/up on one stack. This is the
-// security entry point for mutating requests; the order checks are:
+// apiAction performs start/stop/restart/down/pull/up on one stack. This is
+// the security entry point for mutating requests; the order checks are:
 //
 //  1. session + CSRF (middleware, before us),
 //  2. stack known and visible to the user (404 otherwise — unknown and

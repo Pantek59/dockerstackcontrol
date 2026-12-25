@@ -18,6 +18,7 @@ func TestComposeArgBuilders(t *testing.T) {
 		ActionStart:   {"compose", "-p", "nextcloud", "start"},
 		ActionStop:    {"compose", "-p", "nextcloud", "stop"},
 		ActionRestart: {"compose", "-p", "nextcloud", "restart"},
+		ActionDown:    {"compose", "-p", "nextcloud", "down"},
 	} {
 		if got := composeActionArgs("nextcloud", action); strings.Join(got, "\x1f") != strings.Join(want, "\x1f") {
 			t.Errorf("composeActionArgs(%s) = %v, want %v", action, got, want)
@@ -53,7 +54,7 @@ func TestProjectNameGuard(t *testing.T) {
 func TestParseAction(t *testing.T) {
 	for s, want := range map[string]Action{
 		"start": ActionStart, "stop": ActionStop, "restart": ActionRestart,
-		"pull": ActionPull, "up": ActionUp, "update": ActionUpdate,
+		"down": ActionDown, "pull": ActionPull, "up": ActionUp, "update": ActionUpdate,
 	} {
 		got, ok := ParseAction(s)
 		if !ok || got != want {
@@ -400,6 +401,46 @@ func TestDoFileBackedActionsBuildCorrectCommand(t *testing.T) {
 		"compose -p media -f " + compose + " pull",
 		"compose -p media -f " + compose + " up -d",
 		"compose -p media -f " + compose + " config --quiet",
+	}
+	if len(lines) != len(wants) {
+		t.Fatalf("recorded commands = %v", lines)
+	}
+	for i, want := range wants {
+		if lines[i] != want {
+			t.Errorf("command %d = %q, want %q", i, lines[i], want)
+		}
+	}
+}
+
+// TestDoLabelBasedActionsBuildCorrectCommand runs the four label-based
+// actions (start, stop, restart, down) against a fake compose binary; none
+// of them may touch the filesystem beyond the daemon socket and each must
+// invoke exactly "<bin> compose -p <project> <action>".
+func TestDoLabelBasedActionsBuildCorrectCommand(t *testing.T) {
+	script, argsLog := argsRecordingCompose(t)
+	r := &ExecRunner{bin: script, env: minimalEnv(), timeout: time.Second}
+
+	for _, action := range []Action{ActionStart, ActionStop, ActionRestart, ActionDown} {
+		if err := r.Do(context.Background(), StackSpec{Project: "media"}, action); err != nil {
+			t.Fatalf("Do(%s) error = %v", action, err)
+		}
+	}
+
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+		if line != "" {
+			lines = append(lines, strings.TrimPrefix(line, "CMD: "))
+		}
+	}
+	wants := []string{
+		"compose -p media start",
+		"compose -p media stop",
+		"compose -p media restart",
+		"compose -p media down",
 	}
 	if len(lines) != len(wants) {
 		t.Fatalf("recorded commands = %v", lines)

@@ -211,6 +211,10 @@ main {
 .action:hover:not(:disabled) { background: var(--accent); color: var(--accent-contrast); }
 .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .action:disabled { opacity: 0.6; cursor: progress; }
+/* Destructive action: down removes containers and the project network. The
+   text and the confirm dialog carry the meaning; colour only reinforces it. */
+.action-down { border-color: var(--bad); color: var(--bad); }
+.action-down:hover:not(:disabled) { background: var(--bad); color: var(--bad-bg); }
 
 /* spinner: shown next to the label while an action runs */
 .action.busy::after {

@@ -359,15 +359,15 @@ func TestActionHelpers(t *testing.T) {
 			t.Errorf("ValidAction(%q) = false", a)
 		}
 	}
-	if len(CanonicalActions) != 7 {
-		t.Errorf("CanonicalActions = %v, want 7 entries", CanonicalActions)
+	if len(CanonicalActions) != 8 {
+		t.Errorf("CanonicalActions = %v, want 8 entries", CanonicalActions)
 	}
 	for _, a := range []string{"pull", "up", "update", "edit"} {
 		if !ActionRequiresFiles(a) {
 			t.Errorf("ActionRequiresFiles(%q) = false", a)
 		}
 	}
-	for _, a := range []string{"start", "stop", "restart", "format", ""} {
+	for _, a := range []string{"start", "stop", "restart", "down", "format", ""} {
 		if ActionRequiresFiles(a) {
 			t.Errorf("ActionRequiresFiles(%q) = true", a)
 		}

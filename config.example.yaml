@@ -59,6 +59,9 @@ rules:
       users: ["alice"]
       groups: ["admins"]
     stacks: ["*"]                         # "*" means all configured stacks
+    # "down" exists as an action: it removes the project's containers and
+    # network (up recreates them from the model) — destructive, grant it
+    # deliberately: actions: ["start", "stop", "restart", "down"]
     actions: ["start", "stop", "restart"]
   - subjects:
       groups: ["editors"]

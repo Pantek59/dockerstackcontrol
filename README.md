@@ -39,19 +39,22 @@ all state is the configuration file plus the Docker daemon.
 
 - Login through your OIDC provider (Keycloak, Authentik, Authelia, …).
 - Dashboard listing the stacks a user may see, with live status and one
-  button per allowed action: `start`, `stop`, `restart` on a whole Compose
-  project — plus, for stacks with a configured `dir`, `pull` (fetch newer
-  images), `up` (recreate from the compose model), `update` (pull and then
-  recreate, best effort) and a file editor for the stack's
-  `docker-compose.yml` and `.env`.
+  button per allowed action: `start`, `stop`, `restart` — and the
+  destructive `down` (removes the containers and the project's network,
+  `up` recreates them) — on a whole Compose project; plus, for stacks with
+  a configured `dir`, `pull` (fetch newer images), `up` (recreate from the
+  compose model), `update` (pull and then recreate, best effort) and a file
+  editor for the stack's `docker-compose.yml` and `.env`.
 - Server-side authorization on every request (the UI is a convenience, never
   the enforcement point); unknown actions and stacks never reach Docker.
 - Structured JSON audit log of every action attempt, file read/save, login,
   logout, denial and config reload.
 - Permission changes apply on `SIGHUP` without restarting; sessions stay
   valid.
-- Deliberately **not** included: creating/deleting stacks, volumes or
-  networks, compose override files (only the main model is editable), log
+- Deliberately **not** included: creating stacks, volume or network
+  management (the `down` action — removing a project's containers and its
+  network — is the one sanctioned teardown, granted as its own permission),
+  compose override files (only the main model is editable), log
   viewing, shells, multi-host support, local user accounts, a database.
 
 ## Configuration
@@ -85,9 +88,12 @@ an entry in `groups`). A stack is visible if the user has at least one action
 on it; only the allowed buttons are rendered. With no rules a user can log in
 and sees an empty list.
 
-Actions: `start`, `stop`, `restart` need no compose files; `pull`, `up`,
-`update` and `edit` need the stack to declare `stacks[].dir` (see below) and
-are hidden from users when it is missing.
+Actions: `start`, `stop`, `restart` and `down` need no compose files; `pull`,
+`up`, `update` and `edit` need the stack to declare `stacks[].dir` (see
+below) and are hidden from users when it is missing. `down` is the one
+destructive action: it removes the project's containers and its network
+(the UI asks for confirmation); `up` recreates them from the compose model.
+Grant it deliberately and only to operators who may tear a stack down.
 
 On `SIGHUP` the file is re-read and validated; on success the new rules apply
 to the next request without restarting or invalidating sessions (as long as
@@ -294,7 +300,7 @@ against them directly.
 | `GET /auth/callback` | none | Validates and creates the session |
 | `POST /logout` | session + CSRF | Clears the session; when the provider advertises an end-session endpoint, redirects there (RP-initiated logout) with `post_logout_redirect_uri` = your `external_url`, else back to `/` |
 | `GET /api/stacks` | session | JSON list of visible stacks with state and allowed actions |
-| `POST /api/stacks/{name}/{action}` | session + CSRF | Performs `start`\|`stop`\|`restart`\|`pull`\|`up`\|`update`, returns the new status |
+| `POST /api/stacks/{name}/{action}` | session + CSRF | Performs `start`\|`stop`\|`restart`\|`down`\|`pull`\|`up`\|`update`, returns the new status |
 | `GET /api/stacks/{name}/files` | session + `edit` | Which files are editable (or none, without `dir`) |
 | `GET /api/stacks/{name}/files/{kind}` | session + `edit` | One file's content + sha256 (`kind` = `compose` or `env`) |
 | `PUT /api/stacks/{name}/files/{kind}` | session + CSRF + `edit` | Validates, backs up and atomically replaces the file |

@@ -71,13 +71,13 @@ type Service struct {
 	// back to a plain-text response.
 	RenderError func(rw http.ResponseWriter, r *http.Request, status int, msg string)
 
-	mu                sync.RWMutex
-	provider          *oidc.Provider
-	oauth2cfg         *oauth2.Config
-	verifier          *oidc.IDTokenVerifier
-	endSessionURL     string // provider end-session endpoint from discovery, "" when absent
-	session           *securecookie.SecureCookie
-	flow              *securecookie.SecureCookie
+	mu            sync.RWMutex
+	provider      *oidc.Provider
+	oauth2cfg     *oauth2.Config
+	verifier      *oidc.IDTokenVerifier
+	endSessionURL string // provider end-session endpoint from discovery, "" when absent
+	session       *securecookie.SecureCookie
+	flow          *securecookie.SecureCookie
 }
 
 // NewService performs OIDC discovery against the configured issuer and

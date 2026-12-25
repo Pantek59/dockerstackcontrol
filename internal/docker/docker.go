@@ -32,6 +32,7 @@ const (
 	ActionStart   Action = "start"
 	ActionStop    Action = "stop"
 	ActionRestart Action = "restart"
+	ActionDown    Action = "down"
 	ActionPull    Action = "pull"
 	ActionUp      Action = "up"
 	ActionUpdate  Action = "update"
@@ -41,7 +42,7 @@ const (
 // rejected: they can never reach an argument list.
 func ParseAction(s string) (Action, bool) {
 	switch Action(s) {
-	case ActionStart, ActionStop, ActionRestart, ActionPull, ActionUp, ActionUpdate:
+	case ActionStart, ActionStop, ActionRestart, ActionDown, ActionPull, ActionUp, ActionUpdate:
 		return Action(s), true
 	default:
 		return "", false
@@ -99,11 +100,12 @@ type Runner interface {
 	// StateNotFound with a nil error when the project has no containers.
 	Status(ctx context.Context, project string) (StackStatus, error)
 	// Do performs the given action and returns once the command(s) finished.
-	// For the label-based actions (start, stop, restart) only spec.Project is
-	// used. The file-backed actions (pull, up, update) additionally require
-	// spec.Dir (absolute stack directory) and spec.Compose (main compose
-	// file name inside it). update runs pull and then up -d, best effort; a
-	// pull-only failure comes back as *UpdateError with a nil UpErr.
+	// For the label-based actions (start, stop, restart, down) only
+	// spec.Project is used. The file-backed actions (pull, up, update)
+	// additionally require spec.Dir (absolute stack directory) and
+	// spec.Compose (main compose file name inside it). update runs pull and
+	// then up -d, best effort; a pull-only failure comes back as
+	// *UpdateError with a nil UpErr.
 	Do(ctx context.Context, spec StackSpec, action Action) error
 	// Validate loads the compose model described by spec without touching
 	// the daemon (compose config --quiet): used to check an edited compose
@@ -222,7 +224,7 @@ func (r *ExecRunner) Do(ctx context.Context, spec StackSpec, action Action) erro
 	}
 	if !action.requiresFile() {
 		switch action {
-		case ActionStart, ActionStop, ActionRestart:
+		case ActionStart, ActionStop, ActionRestart, ActionDown:
 		default:
 			return fmt.Errorf("invalid action %q", action)
 		}

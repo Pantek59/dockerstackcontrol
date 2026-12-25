@@ -6,7 +6,7 @@
  * Behaviour (per the spec):
  *   - fetch /api/stacks on load and every 5 seconds while the tab is visible;
  *   - one button per allowed action; disallowed actions are not rendered;
- *   - stop and update ask for confirmation;
+ *   - stop, down and update ask for confirmation;
  *   - while a request runs, the stack's buttons are disabled and show a
  *     spinner;
  *   - errors appear in a dismissible banner;
@@ -175,6 +175,9 @@
 
   function runAction(stackName, action) {
     if (action === "stop" && !window.confirm('Stop stack "' + stackName + '"?')) {
+      return;
+    }
+    if (action === "down" && !window.confirm('Down stack "' + stackName + '"? This removes the stack\'s containers and the project network; "up" recreates them from the compose model.')) {
       return;
     }
     if (action === "update" && !window.confirm('Update stack "' + stackName + '"? New images will be pulled (best effort) and the containers recreated from the compose model.')) {

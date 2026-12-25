@@ -244,6 +244,62 @@ oidc:
 	}
 }
 
+func TestExpandEnvSkipsComments(t *testing.T) {
+	// References inside YAML comments are documentation, never live:
+	// unset ones must neither expand nor fail startup, and set ones must
+	// not leak their values into the comment text.
+	t.Setenv("STACKCTL_SECRET_VALUE", "s3cret")
+	t.Setenv("STACKCTL_NAME_SUFFIX", "home")
+
+	raw := []byte(`# header mentions ${STACKCTL_DEFINITELY_UNSET} in prose
+oidc:
+  issuer: "https://auth.example.com/${STACKCTL_NAME_SUFFIX}" # trailing ${STACKCTL_ALSO_UNSET}
+  # client_secret: "${STACKCTL_SECRET_VALUE}"
+  client_secret: "${STACKCTL_SECRET_VALUE}"
+`)
+	got, err := ExpandEnv(raw)
+	if err != nil {
+		t.Fatalf("ExpandEnv() error = %v, want comment references ignored", err)
+	}
+	s := string(got)
+	if !strings.Contains(s, `"https://auth.example.com/home"`) {
+		t.Errorf("value reference not expanded:\n%s", s)
+	}
+	if !strings.Contains(s, `client_secret: "s3cret"`) {
+		t.Errorf("quoted value reference not expanded:\n%s", s)
+	}
+	if !strings.Contains(s, `# client_secret: "${STACKCTL_SECRET_VALUE}"`) {
+		t.Errorf("comment reference must stay literal instead of expanding:\n%s", s)
+	}
+	if !strings.Contains(s, "${STACKCTL_DEFINITELY_UNSET}") || !strings.Contains(s, "${STACKCTL_ALSO_UNSET}") {
+		t.Errorf("unset comment references must stay literal and not fail:\n%s", s)
+	}
+}
+
+func TestParseCommentedSecretReferenceIsInert(t *testing.T) {
+	// The shipped config.example.yaml documents the confidential line as a
+	// comment mentioning ${STACKCTL_OIDC_SECRET}; a public deployment
+	// (docPouch) must parse without that variable existing at all.
+	raw := []byte(`
+server:
+  external_url: "https://stacks.example.com"
+  session_hash_key: "` + testHashKey32 + `"
+  session_block_key: "` + testBlockKey32 + `"
+oidc:
+  issuer: "https://auth.example.com"
+  client_id: "stackctl"
+  # client_secret: "${STACKCTL_OIDC_SECRET}"
+  scopes: ["openid"] # example scope list, ${STACKCTL_ALSO_INERT}
+`)
+	c, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want comment references ignored", err)
+	}
+	if c.OIDC.ClientSecret != "" {
+		t.Errorf("ClientSecret = %q, want empty (public client)", c.OIDC.ClientSecret)
+	}
+}
+
 func TestParseWithoutClientSecretKey(t *testing.T) {
 	// A config with no client_secret key at all parses (public-client
 	// mode, e.g. a docPouch client registered without a secret).

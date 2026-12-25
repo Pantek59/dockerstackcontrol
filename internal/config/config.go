@@ -78,7 +78,6 @@ func ValidAction(s string) bool {
 var (
 	validStackNameRegexp   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	validProjectNameRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	envReferenceRegexp     = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 	// A compose file override is joined to the stack directory; it must be a
 	// single plain file name so it can never point outside that directory.
 	validComposeFileRegexp = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -261,25 +260,113 @@ func Parse(raw []byte) (*Config, error) {
 }
 
 // ExpandEnv replaces every ${NAME} reference in raw with the value of the
-// environment variable NAME. Referencing an unset variable is an error so
-// that a missing secret never silently becomes an empty string.
+// environment variable NAME — except inside YAML comments, which are
+// documentation and are copied through verbatim (neither expanded nor
+// required to exist). This lets the example configuration show references
+// such as "${STACKCTL_OIDC_SECRET}" in comments without demanding the
+// variables: a public-client deployment has no STACKCTL_OIDC_SECRET at all.
+// Referencing an unset variable in a value is still an error so that a
+// missing secret never silently becomes an empty string.
+//
+// Comment detection is deliberately simple and fails toward the old
+// expand-everything behavior: an unquoted '#' after whitespace or at the
+// line start opens a comment until end of line (as in YAML), and ' and "
+// guard the '#' (and the apostrophes) inside quoted scalar values. Only text
+// clearly inside a comment is skipped.
 func ExpandEnv(raw []byte) ([]byte, error) {
 	var missing []string
-	out := envReferenceRegexp.ReplaceAllStringFunc(string(raw), func(ref string) string {
-		name := ref[2 : len(ref)-1]
-		val, ok := os.LookupEnv(name)
-		if !ok {
-			missing = append(missing, name)
-			return ref
+	var out []byte
+	var quote byte // 0, '\'' or '"': the quote of the currently open scalar
+	inComment := false
+	for i := 0; i < len(raw); {
+		c := raw[i]
+
+		if inComment {
+			if c == '\n' {
+				inComment, quote = false, 0
+			}
+			out = append(out, c)
+			i++
+			continue
 		}
-		return val
-	})
+
+		// References expand everywhere outside comments, including inside
+		// quoted scalar values ("${SECRET}" is the canonical pattern).
+		if c == '$' && i+1 < len(raw) && raw[i+1] == '{' {
+			if end := envRefEnd(raw, i); end >= 0 {
+				name := string(raw[i+2 : end])
+				if val, ok := os.LookupEnv(name); ok {
+					out = append(out, val...)
+				} else {
+					missing = append(missing, name)
+					out = append(out, raw[i:end+1]...) // keep the reference for the error path
+				}
+				i = end + 1
+				continue
+			}
+		}
+
+		switch {
+		case quote == '"':
+			if c == '\\' && i+1 < len(raw) { // keep \" and \\ escapes together
+				out = append(out, c, raw[i+1])
+				i += 2
+				continue
+			}
+			if c == '"' || c == '\n' {
+				quote = 0
+			}
+			out = append(out, c)
+			i++
+		case quote == '\'':
+			if c == '\'' || c == '\n' {
+				quote = 0
+			}
+			out = append(out, c)
+			i++
+		default:
+			switch {
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '#' && (i == 0 || raw[i-1] == ' ' || raw[i-1] == '\t' || raw[i-1] == '\n'):
+				inComment = true
+			}
+			out = append(out, c)
+			i++
+		}
+	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
 		missing = slices.Compact(missing)
 		return nil, fmt.Errorf("config references unset environment variables: %s", strings.Join(missing, ", "))
 	}
-	return []byte(out), nil
+	return out, nil
+}
+
+// envRefEnd returns the index of the '}' closing a ${NAME} reference that
+// starts at raw[i] == '$', or -1 when the text does not form one. It accepts
+// exactly the references the previous regular expression did:
+// ${[A-Za-z_][A-Za-z0-9_]*}.
+func envRefEnd(raw []byte, i int) int {
+	j := i + 2
+	if j >= len(raw) || !isEnvNameStart(raw[j]) {
+		return -1
+	}
+	for j < len(raw) && isEnvNameByte(raw[j]) {
+		j++
+	}
+	if j < len(raw) && raw[j] == '}' {
+		return j
+	}
+	return -1
+}
+
+func isEnvNameStart(c byte) bool {
+	return c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+}
+
+func isEnvNameByte(c byte) bool {
+	return isEnvNameStart(c) || (c >= '0' && c <= '9')
 }
 
 // Validate checks the configuration and normalizes a few fields in place
